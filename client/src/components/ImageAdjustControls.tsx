@@ -1,4 +1,4 @@
-import { RotateCw } from 'lucide-react';
+import { RotateCw, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,10 @@ interface ImageAdjustControlsProps {
 
 export default function ImageAdjustControls({ frameIndex, frameState }: ImageAdjustControlsProps) {
   const { updateFrameAdjustments } = useEditor();
+
+  const handleScaleChange = (value: number[]) => {
+    updateFrameAdjustments(frameIndex, { scale: value[0] });
+  };
 
   const handleBrightnessChange = (value: number[]) => {
     updateFrameAdjustments(frameIndex, { brightness: value[0] });
@@ -32,7 +36,25 @@ export default function ImageAdjustControls({ frameIndex, frameState }: ImageAdj
       
       <div className="space-y-4">
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              <ZoomIn className="w-3 h-3 text-muted-foreground" />
+              <Label className="text-xs">Zoom</Label>
+            </div>
+            <span className="text-xs text-muted-foreground">{Math.round(frameState.scale * 100)}%</span>
+          </div>
+          <Slider
+            value={[frameState.scale]}
+            min={0.5}
+            max={3}
+            step={0.1}
+            onValueChange={handleScaleChange}
+            data-testid="slider-zoom"
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
             <Label className="text-xs">Brightness</Label>
             <span className="text-xs text-muted-foreground">{frameState.brightness}</span>
           </div>
@@ -47,7 +69,7 @@ export default function ImageAdjustControls({ frameIndex, frameState }: ImageAdj
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <Label className="text-xs">Contrast</Label>
             <span className="text-xs text-muted-foreground">{frameState.contrast}</span>
           </div>
