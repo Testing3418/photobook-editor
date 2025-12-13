@@ -1,11 +1,11 @@
 import { useCallback, useRef } from 'react';
-import { Upload } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEditor } from '@/lib/editorContext';
 import type { UploadedImage } from '@/lib/types';
 
 export default function UploadPanel() {
-  const { state, addUploadedImage } = useEditor();
+  const { state, addUploadedImage, removeUploadedImage } = useEditor();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileSelect = useCallback((files: FileList | null) => {
@@ -86,7 +86,7 @@ export default function UploadPanel() {
           {state.uploadedImages.map((img) => (
             <div
               key={img.id}
-              className="aspect-square bg-muted rounded-md overflow-hidden cursor-grab"
+              className="relative aspect-square bg-muted rounded-md overflow-hidden cursor-grab group"
               draggable
               onDragStart={(e) => handleDragStart(e, img.id)}
               data-testid={`thumbnail-uploaded-${img.id}`}
@@ -96,6 +96,19 @@ export default function UploadPanel() {
                 alt={img.name}
                 className="w-full h-full object-cover"
               />
+              <Button
+                size="icon"
+                variant="destructive"
+                className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  removeUploadedImage(img.id);
+                }}
+                data-testid={`button-delete-upload-${img.id}`}
+              >
+                <X className="h-3 w-3" />
+              </Button>
             </div>
           ))}
         </div>

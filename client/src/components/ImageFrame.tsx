@@ -1,4 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
+import { X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { useEditor } from '@/lib/editorContext';
 import type { ImageFrameState } from '@/lib/types';
 
@@ -10,7 +12,7 @@ interface ImageFrameProps {
 }
 
 export default function ImageFrame({ frameIndex, frameState, width, height }: ImageFrameProps) {
-  const { getImageById, dropImageOnFrame, updateFrameOffset, selectFrame, state } = useEditor();
+  const { getImageById, dropImageOnFrame, removeImageFromFrame, updateFrameOffset, selectFrame, state } = useEditor();
   const frameRef = useRef<HTMLDivElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
@@ -90,10 +92,16 @@ export default function ImageFrame({ frameIndex, frameState, width, height }: Im
     filter: `brightness(${100 + frameState.brightness}%) contrast(${100 + frameState.contrast}%)`,
   } : {};
 
+  const handleRemoveImage = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    removeImageFromFrame(frameIndex);
+  }, [removeImageFromFrame, frameIndex]);
+
   return (
     <div
       ref={frameRef}
-      className={`relative overflow-hidden border-2 border-dashed transition-colors ${
+      className={`relative overflow-hidden border-2 border-dashed transition-colors group ${
         isDragOver 
           ? 'border-primary bg-primary/10' 
           : isSelected 
@@ -109,24 +117,35 @@ export default function ImageFrame({ frameIndex, frameState, width, height }: Im
       data-testid={`image-frame-${frameIndex}`}
     >
       {image && (
-        <img
-          src={image.src}
-          alt=""
-          className="absolute pointer-events-none select-none"
-          style={{
-            ...imageStyle,
-            width: 'auto',
-            height: 'auto',
-            minWidth: '100%',
-            minHeight: '100%',
-            objectFit: 'cover',
-            left: '50%',
-            top: '50%',
-            marginLeft: '-50%',
-            marginTop: '-50%',
-          }}
-          draggable={false}
-        />
+        <>
+          <img
+            src={image.src}
+            alt=""
+            className="absolute pointer-events-none select-none"
+            style={{
+              ...imageStyle,
+              width: 'auto',
+              height: 'auto',
+              minWidth: '100%',
+              minHeight: '100%',
+              objectFit: 'cover',
+              left: '50%',
+              top: '50%',
+              marginLeft: '-50%',
+              marginTop: '-50%',
+            }}
+            draggable={false}
+          />
+          <Button
+            size="icon"
+            variant="destructive"
+            className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-10"
+            onClick={handleRemoveImage}
+            data-testid={`button-remove-frame-image-${frameIndex}`}
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </>
       )}
     </div>
   );

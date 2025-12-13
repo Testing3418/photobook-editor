@@ -11,9 +11,11 @@ import {
 interface EditorContextType {
   state: EditorState;
   addUploadedImage: (image: UploadedImage) => void;
+  removeUploadedImage: (imageId: string) => void;
   setActivePage: (index: number) => void;
   selectFrame: (index: number | null) => void;
   dropImageOnFrame: (frameIndex: number, imageId: string) => void;
+  removeImageFromFrame: (frameIndex: number) => void;
   updateFrameOffset: (frameIndex: number, offsetX: number, offsetY: number) => void;
   updateFrameAdjustments: (frameIndex: number, updates: Partial<ImageFrameState>) => void;
   updateText: (textId: string, content: string) => void;
@@ -41,6 +43,24 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       ...prev,
       uploadedImages: [...prev.uploadedImages, image]
     }));
+  }, []);
+
+  const removeUploadedImage = useCallback((imageId: string) => {
+    setState(prev => {
+      const pages = prev.pages.map(page => ({
+        ...page,
+        frames: page.frames.map(frame => 
+          frame.imageId === imageId 
+            ? { ...frame, imageId: null, offsetX: 0, offsetY: 0, scale: 1, rotation: 0, brightness: 0, contrast: 0 }
+            : frame
+        )
+      }));
+      return {
+        ...prev,
+        uploadedImages: prev.uploadedImages.filter(img => img.id !== imageId),
+        pages
+      };
+    });
   }, []);
 
   const setActivePage = useCallback((index: number) => {
@@ -76,6 +96,27 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       activePage.frames = frames;
       pages[prev.activePageIndex] = activePage;
       return { ...prev, pages, selectedFrameIndex: frameIndex };
+    });
+  }, []);
+
+  const removeImageFromFrame = useCallback((frameIndex: number) => {
+    setState(prev => {
+      const pages = [...prev.pages];
+      const activePage = { ...pages[prev.activePageIndex] };
+      const frames = [...activePage.frames];
+      frames[frameIndex] = {
+        ...frames[frameIndex],
+        imageId: null,
+        offsetX: 0,
+        offsetY: 0,
+        scale: 1,
+        rotation: 0,
+        brightness: 0,
+        contrast: 0
+      };
+      activePage.frames = frames;
+      pages[prev.activePageIndex] = activePage;
+      return { ...prev, pages, selectedFrameIndex: null };
     });
   }, []);
 
@@ -124,9 +165,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     <EditorContext.Provider value={{
       state,
       addUploadedImage,
+      removeUploadedImage,
       setActivePage,
       selectFrame,
       dropImageOnFrame,
+      removeImageFromFrame,
       updateFrameOffset,
       updateFrameAdjustments,
       updateText,
