@@ -1,4 +1,4 @@
-import { RotateCw, ZoomIn } from 'lucide-react';
+import { RotateCw, ZoomIn, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
@@ -11,7 +11,7 @@ interface ImageAdjustControlsProps {
 }
 
 export default function ImageAdjustControls({ frameIndex, frameState }: ImageAdjustControlsProps) {
-  const { updateFrameAdjustments } = useEditor();
+  const { updateFrameAdjustments, removeImageFromFrame } = useEditor();
 
   const handleScaleChange = (value: number[]) => {
     updateFrameAdjustments(frameIndex, { scale: value[0] });
@@ -93,6 +93,19 @@ export default function ImageAdjustControls({ frameIndex, frameState }: ImageAdj
           >
             <RotateCw className="w-4 h-4 mr-2" />
             Rotate 90°
+          </Button>
+        </div>
+
+        <div className="pt-2">
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => removeImageFromFrame(frameIndex)}
+            className="w-full"
+            data-testid="button-delete-frame-image"
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            Delete Image
           </Button>
         </div>
       </div>

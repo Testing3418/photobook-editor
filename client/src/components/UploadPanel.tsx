@@ -1,75 +1,134 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useEffect, useState } from 'react';
 import { Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEditor } from '@/lib/editorContext';
 import type { UploadedImage } from '@/lib/types';
 
 export default function UploadPanel() {
-  const { state, addUploadedImage, removeUploadedImage } = useEditor();
+  const editor = useEditor();
+  const {
+    state,
+    addUploadedImage,
+    removeUploadedImage,
+    assignImageToFrame,
+    clearFilePickerRequest,
+    closeUploadsDrawer,
+    clearImageSelection
+  } = editor;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingRef = useRef<number | null>(null);
+  const [uploadingCount, setUploadingCount] = useState(0);
+  const isUploading = uploadingCount > 0;
+
+  // Editing persistence contract:
+  // - Images and layouts are stored locally (localStorage).
+  // - Cloudinary is reserved for uploading the FINAL generated PDF only.
+  // So the upload tray is purely local and should work offline.
 
   const handleFileSelect = useCallback((files: FileList | null) => {
     if (!files) return;
-    
+    const requestedFrame = pendingRef.current;
     Array.from(files).forEach(file => {
       if (!file.type.startsWith('image/')) return;
-      
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const uploadedImage: UploadedImage = {
-            id: `img-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-            src: e.target?.result as string,
-            name: file.name,
-            width: img.width,
-            height: img.height
+
+      (async () => {
+        setUploadingCount((c) => c + 1);
+        try {
+          const img = new Image();
+          img.onload = () => {
+            // Local-only image id used by layouts (stored in localStorage).
+            const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            const uploadedImage: UploadedImage = {
+              id,
+              src: img.src,
+              name: file.name,
+              width: img.width,
+              height: img.height
+            };
+            addUploadedImage(uploadedImage);
+            if (requestedFrame !== null && requestedFrame !== undefined) {
+              assignImageToFrame(requestedFrame, uploadedImage.id);
+              clearFilePickerRequest();
+              pendingRef.current = null;
+              closeUploadsDrawer();
+            }
           };
-          addUploadedImage(uploadedImage);
-        };
-        img.src = e.target?.result as string;
-      };
-      reader.readAsDataURL(file);
+          img.onerror = () => {
+            setUploadingCount((c) => Math.max(0, c - 1));
+          };
+
+          // Load file into a local data URL (persistable in localStorage).
+          const reader = new FileReader();
+          reader.onerror = () => setUploadingCount((c) => Math.max(0, c - 1));
+          reader.onload = () => {
+            img.src = String(reader.result ?? '');
+          };
+          reader.readAsDataURL(file);
+        } catch (e) {
+          // Errors are swallowed to avoid breaking the UI; uploads are best-effort.
+          setUploadingCount((c) => Math.max(0, c - 1));
+        } finally {
+          // Decrement once the network upload finishes; image decode may still be pending.
+          setUploadingCount((c) => Math.max(0, c - 1));
+        }
+      })();
     });
-  }, [addUploadedImage]);
+  }, [addUploadedImage, assignImageToFrame, clearFilePickerRequest, closeUploadsDrawer]);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    handleFileSelect(e.dataTransfer.files);
-  }, [handleFileSelect]);
+  // Drag-and-drop intentionally disabled in favor of explicit selection/Upload flow
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-  }, []);
+  // Watch for requests to open the file picker from elsewhere in the UI
+  // If a request appears, trigger the native file input and remember the requested frame index
+  // so that after upload we can assign the image into that frame.
+  useEffect(() => {
+    const req = state.filePickerRequestFrame;
+    if (req !== null && req !== undefined) {
+      pendingRef.current = req;
+      // open the system file picker
+      fileInputRef.current?.click();
+    }
+  }, [state.filePickerRequestFrame]);
 
-  const handleDragStart = useCallback((e: React.DragEvent, imageId: string) => {
-    e.dataTransfer.setData('imageId', imageId);
-    e.dataTransfer.effectAllowed = 'copy';
-  }, []);
+  // Drawer: only render when open
+  if (!state.isUploadsOpen) return null;
 
   return (
-    <div className="w-56 border-r border-border bg-background p-4 flex flex-col h-full">
-      <h2 className="text-sm font-medium text-foreground mb-3" data-testid="text-upload-title">Upload</h2>
-      
-      <div
-        className="border-2 border-dashed border-muted-foreground/30 rounded-md p-6 flex flex-col items-center justify-center text-center mb-4 min-h-[160px]"
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        data-testid="dropzone-upload"
-      >
-        <Upload className="w-8 h-8 text-muted-foreground mb-2" />
-        <p className="text-sm text-muted-foreground">
-          Drag and drop images or upload from your computer.
-        </p>
+    // Drawer anchored to the right; full height overlay
+  <div data-testid="upload-panel" className="fixed right-0 top-0 h-full w-full max-w-[480px] bg-background border-l border-border z-40 shadow-lg flex flex-col">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <h2 className="text-sm font-medium text-foreground" data-testid="text-upload-title">Uploads</h2>
+        <div>
+          <Button size="icon" variant="ghost" onClick={() => { closeUploadsDrawer(); clearImageSelection(); }}>
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
       </div>
+      <div className="p-4">
+        <Button 
+          onClick={() => fileInputRef.current?.click()}
+          className="w-full"
+          data-testid="button-upload-images"
+          disabled={isUploading}
+        >
+          {isUploading ? (
+            <>
+              <div className="mr-2 h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin" />
+              Uploading…
+            </>
+          ) : (
+            <>
+              <Upload className="w-4 h-4 mr-2" />
+              Upload images
+            </>
+          )}
+        </Button>
+        {isUploading && (
+          <div className="mt-2 text-xs text-muted-foreground" data-testid="text-uploading">
+            Uploading {uploadingCount} file{uploadingCount === 1 ? '' : 's'}…
+          </div>
+        )}
 
-      <Button 
-        onClick={() => fileInputRef.current?.click()}
-        className="w-full mb-4"
-        data-testid="button-upload-images"
-      >
-        Upload images
-      </Button>
+      </div>
 
       <input
         ref={fileInputRef}
@@ -81,34 +140,55 @@ export default function UploadPanel() {
         data-testid="input-file-upload"
       />
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="grid grid-cols-2 gap-2">
-          {state.uploadedImages.map((img) => (
+      <div className="flex-1 overflow-y-auto p-4">
+        {state.selectionRequestFrame !== null && (
+          <div className="mb-2 p-2 bg-yellow-50 border border-yellow-200 rounded text-sm">
+            Select an image to place into the frame. Tap a thumbnail to assign.
+          </div>
+        )}
+
+  <div className="grid grid-cols-2 gap-2">
+          {state.uploadedImages.map((img: UploadedImage) => (
             <div
               key={img.id}
-              className="relative aspect-square bg-muted rounded-md overflow-hidden cursor-grab group"
-              draggable
-              onDragStart={(e) => handleDragStart(e, img.id)}
+              className="relative aspect-square bg-muted rounded-md cursor-pointer group overflow-hidden"
+              // drag disabled: selection/upload flow
+              onClick={(e) => {
+                e.stopPropagation();
+                if (state.selectionRequestFrame !== null && state.selectionRequestFrame !== undefined) {
+                  // assign to the requested frame
+                  assignImageToFrame(state.selectionRequestFrame, img.id);
+                  clearImageSelection();
+                  // Close uploads drawer after selection
+                  closeUploadsDrawer();
+                }
+              }}
               data-testid={`thumbnail-uploaded-${img.id}`}
             >
               <img
                 src={img.src}
                 alt={img.name}
-                className="w-full h-full object-cover"
+                className="absolute inset-0 w-full h-full object-cover"
               />
-              <Button
-                size="icon"
-                variant="destructive"
-                className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  e.preventDefault();
-                  removeUploadedImage(img.id);
-                }}
-                data-testid={`button-delete-upload-${img.id}`}
-              >
-                <X className="h-3 w-3" />
-              </Button>
+
+              {/* Overlay controls (kept separate from the image so positioning never drifts) */}
+              <div className="absolute inset-0 z-20 pointer-events-none">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="pointer-events-auto absolute left-[2px] top-[2px] h-7 w-7 p-0 rounded-full shadow-sm bg-black/55 text-white hover:bg-black/70"
+                  title="Delete"
+                  aria-label={`Delete ${img.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    removeUploadedImage(img.id);
+                  }}
+                  data-testid={`button-delete-upload-${img.id}`}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
           ))}
         </div>

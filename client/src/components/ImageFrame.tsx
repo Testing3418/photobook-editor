@@ -1,60 +1,80 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
+import { Plus } from 'lucide-react';
 import { useEditor } from '@/lib/editorContext';
 import type { ImageFrameState } from '@/lib/types';
 
 interface ImageFrameProps {
   frameIndex: number;
-  frameState: ImageFrameState;
+  frameState: ImageFrameState | null;
   width: number;
   height: number;
+  side: 'left' | 'right' | 'front';
 }
 
-export default function ImageFrame({ frameIndex, frameState, width, height }: ImageFrameProps) {
-  const { getImageById, dropImageOnFrame, removeImageFromFrame, updateFrameOffset, selectFrame, state } = useEditor();
+export default function ImageFrame({
+  frameIndex,
+  frameState,
+  width,
+  height,
+  side
+}: ImageFrameProps) {
+  const {
+    getImageById,
+    updateFrameOffset,
+    selectFrame,
+    selectPageSide,
+    state,
+    requestFileUpload,
+    requestImageSelection
+  } = useEditor();
+
   const frameRef = useRef<HTMLDivElement>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const panStartRef = useRef({ x: 0, y: 0, offsetX: 0, offsetY: 0 });
+  const [optionsOpen, setOptionsOpen] = useState(false);
 
-  const image = frameState.imageId ? getImageById(frameState.imageId) : null;
-  const isSelected = state.selectedFrameIndex === frameIndex;
+  const safeState: ImageFrameState = frameState ?? {
+    imageId: null,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    brightness: 0,
+    contrast: 0
+  };
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(true);
-  }, []);
+  const image = safeState.imageId ? getImageById(safeState.imageId) : null;
+  const isSelected =
+    state.selectedFrameIndex === frameIndex &&
+    state.selectedPageSide === side;
 
-  const handleDragLeave = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-  }, []);
+  /* ---------- Mouse drag ---------- */
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (!image) return;
+      e.preventDefault();
+      e.stopPropagation();
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-    
-    const imageId = e.dataTransfer.getData('imageId');
-    if (imageId) {
-      dropImageOnFrame(frameIndex, imageId);
-    }
-  }, [dropImageOnFrame, frameIndex]);
+      selectPageSide(side);   // ✅ CRITICAL
+      selectFrame(frameIndex);
 
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (!image) return;
-    e.preventDefault();
-    selectFrame(frameIndex);
-    setIsPanning(true);
-    panStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      offsetX: frameState.offsetX,
-      offsetY: frameState.offsetY
-    };
-  }, [image, frameIndex, frameState.offsetX, frameState.offsetY, selectFrame]);
+      setIsPanning(true);
+      panStartRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        offsetX: safeState.offsetX,
+        offsetY: safeState.offsetY
+      };
+    },
+    [image, frameIndex, safeState.offsetX, safeState.offsetY, selectFrame, selectPageSide, side]
+  );
 
   useEffect(() => {
     if (!isPanning) return;
@@ -62,16 +82,14 @@ export default function ImageFrame({ frameIndex, frameState, width, height }: Im
     const handleMouseMove = (e: MouseEvent) => {
       const dx = e.clientX - panStartRef.current.x;
       const dy = e.clientY - panStartRef.current.y;
-      
-      const newOffsetX = panStartRef.current.offsetX + dx;
-      const newOffsetY = panStartRef.current.offsetY + dy;
-      
-      updateFrameOffset(frameIndex, newOffsetX, newOffsetY);
+      updateFrameOffset(
+        frameIndex,
+        panStartRef.current.offsetX + dx,
+        panStartRef.current.offsetY + dy
+      );
     };
 
-    const handleMouseUp = () => {
-      setIsPanning(false);
-    };
+    const handleMouseUp = () => setIsPanning(false);
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
@@ -82,70 +100,100 @@ export default function ImageFrame({ frameIndex, frameState, width, height }: Im
     };
   }, [isPanning, frameIndex, updateFrameOffset]);
 
-  const handleClick = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    selectFrame(frameIndex);
-  }, [selectFrame, frameIndex]);
+  /* ---------- Click ---------- */
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (optionsOpen) return;
 
-  const imageStyle: React.CSSProperties = image ? {
-    transform: `translate(${frameState.offsetX}px, ${frameState.offsetY}px) rotate(${frameState.rotation}deg) scale(${frameState.scale})`,
-    filter: `brightness(${100 + frameState.brightness}%) contrast(${100 + frameState.contrast}%)`,
-  } : {};
+      selectPageSide(side);   // ✅ CRITICAL
+      selectFrame(frameIndex);
 
-  const handleRemoveImage = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    removeImageFromFrame(frameIndex);
-  }, [removeImageFromFrame, frameIndex]);
+      if (!image) setOptionsOpen(true);
+    },
+    [selectPageSide, selectFrame, frameIndex, image, optionsOpen, side]
+  );
+
+  const imageStyle: React.CSSProperties = image
+    ? {
+        transform: `translate(-50%, -50%) translate(${safeState.offsetX}px, ${safeState.offsetY}px) rotate(${safeState.rotation}deg) scale(${safeState.scale})`,
+        filter: `brightness(${100 + safeState.brightness}%) contrast(${100 + safeState.contrast}%)`,
+        transformOrigin: 'center center'
+      }
+    : {};
 
   return (
     <div
       ref={frameRef}
       className={`relative overflow-hidden border-2 border-dashed transition-colors group ${
-        isDragOver 
-          ? 'border-primary bg-primary/10' 
-          : isSelected 
-            ? 'border-primary' 
-            : 'border-gray-400'
-      } ${image ? 'cursor-move' : 'cursor-default'}`}
+        isSelected ? 'border-primary' : 'border-gray-400'
+      } ${image ? 'cursor-move' : 'cursor-pointer'}`}
       style={{ width, height, backgroundColor: '#c4c4c4' }}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
       onMouseDown={handleMouseDown}
       onClick={handleClick}
-      data-testid={`image-frame-${frameIndex}`}
     >
+      {!image && (
+        <button
+          type="button"
+          className="absolute inset-0 z-10 flex items-center justify-center"
+          onClick={(e) => {
+            e.stopPropagation();
+            selectPageSide(side);
+            selectFrame(frameIndex);
+            setOptionsOpen(true);
+          }}
+        >
+          <div className="h-10 w-10 rounded-full bg-white/70 border shadow-sm flex items-center justify-center">
+            <Plus className="h-5 w-5 text-foreground/70" />
+          </div>
+        </button>
+      )}
+
+      <Dialog open={optionsOpen} onOpenChange={setOptionsOpen}>
+        <DialogContent
+          className="max-w-xs p-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <DialogHeader>
+            <DialogTitle>Add image</DialogTitle>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Button
+              onClick={() => {
+                requestFileUpload(frameIndex);
+                setOptionsOpen(false);
+              }}
+            >
+              Upload new
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                requestImageSelection(frameIndex);
+                setOptionsOpen(false);
+              }}
+            >
+              From uploads
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {image && (
-        <>
-          <img
-            src={image.src}
-            alt=""
-            className="absolute pointer-events-none select-none"
-            style={{
-              ...imageStyle,
-              width: 'auto',
-              height: 'auto',
-              minWidth: '100%',
-              minHeight: '100%',
-              objectFit: 'cover',
-              left: '50%',
-              top: '50%',
-              marginLeft: '-50%',
-              marginTop: '-50%',
-            }}
-            draggable={false}
-          />
-          <Button
-            size="icon"
-            variant="destructive"
-            className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-10"
-            onClick={handleRemoveImage}
-            data-testid={`button-remove-frame-image-${frameIndex}`}
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </>
+        <img
+          src={image.src}
+          alt=""
+          className="absolute pointer-events-none select-none"
+          style={{
+            ...imageStyle,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            left: '50%',
+            top: '50%'
+          }}
+          draggable={false}
+        />
       )}
     </div>
   );
